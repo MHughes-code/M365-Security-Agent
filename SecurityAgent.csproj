@@ -44,6 +44,8 @@
     <!-- Microsoft 365 Agents SDK for Teams integration -->
     <PackageReference Include="Microsoft.Agents.Hosting.AspNetCore" Version="1.9.205" />
     <PackageReference Include="Microsoft.Agents.Authentication.Msal" Version="1.9.205" />
+    <!-- GHSA-jhxf-6qff-p2jg: the Agents SDK pulls this in through Microsoft.IdentityModel.Tokens 8.22.0. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
 
     <!-- Azure Table Storage for conversation persistence -->
     <PackageReference Include="Azure.Data.Tables" Version="12.9.1" />

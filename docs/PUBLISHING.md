@@ -43,9 +43,19 @@ public tip and backs it up to private origin. Re-run after a backup failure to
 resume the pending backup. Reconcile the remote and local refs if a concurrent
 local ref update prevented recording a successful publication.
 
-If an attack surface reduction rule for prevalence blocks the tests, set
-`$env:TEMP` and `$env:TMP` for the current PowerShell session only. Point both at
-a folder outside the repository that your organisation's exclusions cover.
+If endpoint protection blocks test executables in the default temporary folder,
+choose an existing folder approved by your endpoint protection policy. Pass it
+as `-WorkRoot "<absolute folder outside the repository>"` or set a default for this
+clone with `git config --local public.workRoot "<absolute folder outside the repository>"`.
+The parameter takes precedence. If neither is set, the publisher uses the
+system temporary folder. Use a real directory outside the repository with no
+symbolic links or junctions in its path. Checkouts reached through a link are
+unsupported.
+
+This setting covers interactive publishing sessions. The publisher places the
+export and dotnet temporary files under the work folder and restores the session's
+temporary-directory settings after validation. Package caches and separately
+launched processes keep their own locations.
 
 Add repository-relative exclusions to `scripts/public-exclude.txt`, using a
 trailing slash for a directory. Keep public links and build inputs outside

@@ -350,3 +350,184 @@ Describe 'Snapshot publisher environment in the caller' {
         Assert-CleanPublisherEnvironment $repo
     }
 }
+
+Describe 'Snapshot publisher work root' {
+    BeforeAll {
+        function Get-TempState {
+            @{
+                TEMP = [Environment]::GetEnvironmentVariable('TEMP')
+                TMP = [Environment]::GetEnvironmentVariable('TMP')
+                TMPDIR = [Environment]::GetEnvironmentVariable('TMPDIR')
+            }
+        }
+
+        function Invoke-WorkRootPublisher($Fixture, [hashtable]$Parameters, [string]$FailOn, [string]$CallerIndex) {
+            $nativeGit = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+            $stub = Join-Path $Fixture.Bin $(if ($IsWindows) { 'dotnet.cmd' } else { 'dotnet' })
+            $gitCalls = [Collections.Generic.List[object]]::new()
+            $dotnetCalls = [Collections.Generic.List[object]]::new()
+            $previous = Get-TempState
+            $previousIndex = [Environment]::GetEnvironmentVariable('GIT_INDEX_FILE')
+
+            function git {
+                $gitCalls.Add(@{ Command = $args -join ' '; Temp = Get-TempState })
+                & $nativeGit @args
+            }
+
+            function dotnet {
+                $dotnetCalls.Add(@{
+                    Command = $args[0]
+                    Temp = Get-TempState
+                    WorkingDirectory = (Get-Location).Path
+                    TempExists = [IO.Directory]::Exists($env:TEMP)
+                    Index = [Environment]::GetEnvironmentVariable('GIT_INDEX_FILE')
+                })
+                if ($args[0] -eq $FailOn) { $global:LASTEXITCODE = 11 }
+                else { & $stub @args }
+            }
+
+            Push-Location -LiteralPath $Fixture.Path
+            try {
+                $env:TEMP = $env:TMPDIR = $Fixture.Temp
+                Remove-Item Env:TMP -ErrorAction SilentlyContinue
+                if ($CallerIndex) { $env:GIT_INDEX_FILE = $CallerIndex }
+                $before = Get-TempState
+                $fallback = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath())
+                $output = & ./scripts/Publish-PublicSnapshot.ps1 @Parameters
+                @{
+                    Code = $LASTEXITCODE
+                    Output = $output -join [Environment]::NewLine
+                    Git = $gitCalls.ToArray()
+                    Dotnet = $dotnetCalls.ToArray()
+                    Before = $before
+                    After = Get-TempState
+                    Index = [Environment]::GetEnvironmentVariable('GIT_INDEX_FILE')
+                    Fallback = $fallback
+                }
+            } finally {
+                foreach ($name in $previous.Keys) { Set-Item "Env:$name" -Value $previous[$name] }
+                Set-Item Env:GIT_INDEX_FILE -Value $previousIndex
+                Pop-Location
+            }
+        }
+
+        function Assert-TempState($Actual, $Expected) {
+            foreach ($name in 'TEMP', 'TMP', 'TMPDIR') {
+                if ($null -eq $Expected[$name]) { ($null -eq $Actual[$name]) | Should -BeTrue }
+                else { $Actual[$name] | Should -BeExactly $Expected[$name] }
+            }
+        }
+    }
+
+    BeforeEach { $repo = New-Repository }
+
+    It 'rejects an invalid explicit work root before invoking git' {
+        $inside = New-Item -ItemType Directory -Path (Join-Path $repo.Path 'work')
+        $file = New-Item -ItemType File -Path (Join-Path $repo.Temp 'file')
+        $invalid = @('', 'relative', (Join-Path $repo.Temp 'missing'), $file.FullName, $repo.Path, $inside.FullName)
+        if ($IsWindows) { $invalid += 'C:drive-relative', '\current-drive' }
+        foreach ($path in $invalid) {
+            $result = Invoke-WorkRootPublisher $repo @{ WorkRoot = $path }
+            $result.Code | Should -Be 1 -Because "path [$path] returned [$($result.Output)]"
+            $result.Output | Should -Match 'work root'
+            $result.Git.Count | Should -Be 0
+            $result.Dotnet.Count | Should -Be 0
+        }
+    }
+
+    It 'rejects a link and an existing directory beneath it before invoking git' {
+        $target = New-Item -ItemType Directory -Path (Join-Path $repo.Temp 'target')
+        $null = New-Item -ItemType Directory -Path (Join-Path $target.FullName 'child')
+        $aliasPath = Join-Path $repo.Temp 'alias'
+        try {
+            $linkType = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+            $null = New-Item -ItemType $linkType -Path $aliasPath -Target $target.FullName -ErrorAction Stop
+        } catch {
+            Set-ItResult -Skipped -Because 'this host cannot create the fixture link'
+            return
+        }
+        foreach ($path in $aliasPath, (Join-Path $aliasPath 'child')) {
+            $result = Invoke-WorkRootPublisher $repo @{ WorkRoot = $path }
+            $result.Code | Should -Be 1
+            $result.Output | Should -Match 'symbolic links or junctions'
+            $result.Git.Count | Should -Be 0
+        }
+    }
+
+    It 'rejects invalid or empty clone-local config after only the config read' {
+        foreach ($path in 'relative', '') {
+            $null = Run-Git @('-C', $repo.Path, 'config', 'public.workRoot', $path)
+            $result = Invoke-WorkRootPublisher $repo @{}
+            $result.Code | Should -Be 1
+            $result.Output | Should -Match 'fully qualified'
+            $result.Git.Count | Should -Be 1
+            $result.Git[0].Command | Should -BeExactly 'config --local --get public.workRoot'
+        }
+    }
+
+    It 'uses a valid clone-local setting or the system temp fallback' {
+        $fallback = Invoke-WorkRootPublisher $repo @{}
+        $fallback.Code | Should -Be 0
+        $fallback.Output.Split([Environment]::NewLine) | Should -Contain "Work folder: $($fallback.Fallback)"
+        $fallback.Git[0].Command | Should -BeExactly 'config --local --get public.workRoot'
+
+        $work = New-Item -ItemType Directory -Path (Join-Path $repo.Temp 'configured work')
+        $null = Run-Git @('-C', $repo.Path, 'config', 'public.workRoot', $work.FullName)
+        $configured = Invoke-WorkRootPublisher $repo @{}
+        $configured.Code | Should -Be 0
+        $configured.Output.Split([Environment]::NewLine) | Should -Contain "Work folder: $($work.FullName)"
+        $configured.Git[0].Command | Should -BeExactly 'config --local --get public.workRoot'
+    }
+
+    It 'uses a same-prefix sibling with spaces before reading invalid config and restores the caller state' {
+        $null = Run-Git @('-C', $repo.Path, 'config', 'public.workRoot', 'relative')
+        $work = New-Item -ItemType Directory -Path "$($repo.Path) work"
+        $callerIndex = Join-Path $repo.Temp 'caller index'
+        Copy-Item -LiteralPath (Join-Path $repo.Path '.git/index') -Destination $callerIndex
+
+        $result = Invoke-WorkRootPublisher $repo @{ WorkRoot = $work.FullName } -CallerIndex $callerIndex
+        $result.Code | Should -Be 0
+        @($result.Output -split '\r?\n' | Where-Object { $_ -like 'Work folder:*' }).Count | Should -Be 1
+        $result.Output.Split([Environment]::NewLine) | Should -Contain "Work folder: $($work.FullName)"
+        @($result.Git | Where-Object { $_.Command -like '*public.workRoot*' }).Count | Should -Be 0
+        ($result.Dotnet.Command -join ',') | Should -BeExactly 'restore,build,test'
+        foreach ($call in $result.Dotnet) {
+            $runFolder = Split-Path -Parent $call.WorkingDirectory
+            (Split-Path -Parent $runFolder) | Should -BeExactly $work.FullName
+            (Split-Path -Leaf $runFolder) | Should -Match '^public-snapshot-[0-9a-f]{32}$'
+            (Split-Path -Leaf $call.WorkingDirectory) | Should -BeExactly 'export'
+            $tempFolder = Join-Path $runFolder 'tmp'
+            Assert-TempState $call.Temp @{ TEMP = $tempFolder; TMP = $tempFolder; TMPDIR = $tempFolder }
+            $call.TempExists | Should -BeTrue
+            $call.Index | Should -BeExactly $callerIndex
+        }
+        $result.Index | Should -BeExactly $callerIndex
+        Assert-TempState $result.After $result.Before
+        $result.Git[-1].Command | Should -BeLike 'ls-tree *'
+        Assert-TempState $result.Git[-1].Temp $result.Before
+        @(Get-ChildItem -LiteralPath $work.FullName -Force).Count | Should -Be 0
+    }
+
+    It 'cleans up with KeepExport=<Keep> and injected test failure=<Fail>' -ForEach @(
+        @{ Keep = $false; Fail = $false }
+        @{ Keep = $true; Fail = $false }
+        @{ Keep = $false; Fail = $true }
+        @{ Keep = $true; Fail = $true }
+    ) {
+        $work = New-Item -ItemType Directory -Path (Join-Path $repo.Temp 'work')
+        $unrelated = New-Item -ItemType Directory -Path (Join-Path $work.FullName 'unrelated')
+        $parameters = @{ WorkRoot = $work.FullName; KeepExport = $Keep }
+        $failOn = if ($Fail) { 'test' }
+        $result = Invoke-WorkRootPublisher $repo $parameters -FailOn $failOn
+        $result.Code | Should -Be ([int]$Fail)
+        if ($Fail) { $result.Output | Should -Match 'Snapshot verification failed during dotnet test' }
+        Assert-TempState $result.After $result.Before
+        Test-Path -LiteralPath $unrelated.FullName -PathType Container | Should -BeTrue
+        $folders = @(Get-ChildItem -LiteralPath $work.FullName -Filter 'public-snapshot-*' -Force)
+        $folders.Count | Should -Be ([int]$Keep)
+        if ($Keep) {
+            @(Get-ChildItem -LiteralPath $folders[0].FullName -Force).Name | Should -Be 'export'
+            Test-Path -LiteralPath (Join-Path $folders[0].FullName 'export/SecurityAgent.sln') | Should -BeTrue
+        }
+    }
+}

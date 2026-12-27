@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using SecurityAgent.Config;
 using Xunit;
 
@@ -16,6 +17,21 @@ public sealed class DocumentationTests
     private static readonly Regex Heading = new(@"(?m)^ {0,3}#{1,6}[ \t]+(?<title>.+?)(?:[ \t]+#+)?[ \t]*\r?$");
     private static readonly Regex Address = new(@"(?i)[\w.+-]+@(?<domain>(?:[a-z0-9-]+\.)+[a-z0-9-]+)");
     private static readonly Regex GuidText = new(@"(?i)\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b");
+
+    [Fact]
+    public void NuGetAuditFailsRestoreForHighAndCriticalAdvisoriesOnlyInAzurePipelines()
+    {
+        var project = XElement.Load(Path.Combine(Root, "Directory.Build.props"));
+        var properties = Assert.Single(project.Elements("PropertyGroup"));
+        Assert.Null(properties.Attribute("Condition"));
+        Assert.Equal("true", (string?)properties.Element("NuGetAudit"));
+        Assert.Equal("all", (string?)properties.Element("NuGetAuditMode"));
+        Assert.Equal("low", (string?)properties.Element("NuGetAuditLevel"));
+
+        var warningsAsErrors = Assert.Single(properties.Elements("WarningsAsErrors"));
+        Assert.Equal("'$(TF_BUILD)' == 'True'", (string?)warningsAsErrors.Attribute("Condition"));
+        Assert.Equal(new[] { "$(WarningsAsErrors)", "NU1903", "NU1904" }, warningsAsErrors.Value.Split(';'));
+    }
 
     [Fact]
     public void ConfigurationDocumentsEachSettingOnce()

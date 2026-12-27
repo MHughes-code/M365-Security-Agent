@@ -13,6 +13,8 @@ Complete [Azure app setup](SETUP.md) before the first deployment. The service co
 
 Pull-request validation builds, tests and packages the Release output. The checked-in `AzureFunctionApp@2` task deploys the ZIP with the Linux Flex option enabled. The Deploy stage is skipped. On `main`, successful CI runs deploy the packaged build. To redeploy the current `main` revision, queue a manual run on `main`.
 
+The Restore step logs the package, version and advisory URL for NuGet Audit findings and fails the build for High (`NU1903`) or Critical (`NU1904`) advisories.
+
 CI batching combines pushes received while a CI run is active. The next batch waits for the whole run, including any deployment approval. The Deploy stage uses `runLatest` with the environment's exclusive lock. When runs compete for the lock, a newer waiting run supersedes older waiting runs.
 
 See **Pipelines → Environments → security-agent-prod** for deployment history. The first deployment verifies Azure DevOps template expansion, artefact upload and download, and authorization for the production resources.

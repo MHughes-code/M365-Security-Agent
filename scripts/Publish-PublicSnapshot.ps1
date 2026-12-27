@@ -1,6 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param([string]$Summary, [switch]$Push, [string]$PublicName, [string]$PublicEmail, [switch]$KeepExport)
+param([string]$Summary, [switch]$Push, [string]$PublicName, [string]$PublicEmail, [switch]$KeepExport,
+    [string]$WorkRoot)
 $ErrorActionPreference = 'Stop'
 
 function Invoke-Git([string[]]$Arguments, [int[]]$AllowedExit = @(0)) {
@@ -90,8 +91,30 @@ function Restore-Environment([string]$Name, $Value) {
     }
 }
 
+function Resolve-WorkRoot([string]$Path, [string]$Repository) {
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not [IO.Path]::IsPathFullyQualified($Path)) {
+        throw 'Work root must be a non-empty, fully qualified path to an existing directory.'
+    }
+    $fullPath = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Path))
+    if (-not [IO.Directory]::Exists($fullPath)) {
+        throw 'Work root must be an existing directory.'
+    }
+    $relative = [IO.Path]::GetRelativePath($Repository, $fullPath)
+    if ($relative -eq '.' -or ($relative -ne '..' -and -not [IO.Path]::IsPathRooted($relative) -and
+        -not $relative.StartsWith('..' + [IO.Path]::DirectorySeparatorChar))) {
+        throw 'Choose a work root outside this repository.'
+    }
+    for ($directory = [IO.DirectoryInfo]::new($fullPath); $directory; $directory = $directory.Parent) {
+        if ((Get-Item -LiteralPath $directory.FullName -Force).LinkType -in 'SymbolicLink', 'Junction') {
+            throw 'Work root and its ancestors must not be symbolic links or junctions.'
+        }
+    }
+    $fullPath
+}
+
 $temporary = $null
 $export = $null
+$dotnetTemp = $null
 $locationPushed = $false
 $environmentNames = 'GIT_INDEX_FILE', 'GIT_NO_REPLACE_OBJECTS', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL',
     'GIT_AUTHOR_DATE', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'GIT_COMMITTER_DATE'
@@ -105,6 +128,17 @@ foreach ($name in $environmentNames) {
 }
 
 try {
+    $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+    if (-not $PSBoundParameters.ContainsKey('WorkRoot')) {
+        Push-Location -LiteralPath $repository
+        try {
+            $WorkRoot = @(Invoke-Git @('config', '--local', '--get', 'public.workRoot') @(0, 1)) -join [Environment]::NewLine
+            if ($LASTEXITCODE -eq 1) { $WorkRoot = [IO.Path]::GetTempPath() }
+        } finally { Pop-Location }
+    }
+    $workFolder = Resolve-WorkRoot $WorkRoot $repository
+    Write-Output "Work folder: $workFolder"
+
     $root = Invoke-Git @('rev-parse', '--show-toplevel')
     Push-Location -LiteralPath $root
     $locationPushed = $true
@@ -167,8 +201,10 @@ try {
         if (-not $parent -and $old) { throw 'GitHub has no main but a local publication exists. Resolve the remote history before publishing.' }
     }
 
-    $temporary = Join-Path ([IO.Path]::GetTempPath()) ('public-snapshot-' + [guid]::NewGuid().ToString('N'))
-    $null = New-Item -ItemType Directory -Path $temporary
+    $runFolder = Join-Path $workFolder ('public-snapshot-' + [guid]::NewGuid().ToString('N'))
+    try { $null = New-Item -ItemType Directory -Path $runFolder }
+    catch { throw "Could not create the snapshot folder under the work root. $($_.Exception.Message)" }
+    $temporary = $runFolder
     $index = Join-Path $temporary 'index'
     $pathspecs = @(foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'public-exclude.txt')) {
         $entry = $line.Trim()
@@ -207,12 +243,21 @@ try {
     $export = Join-Path $temporary 'export'
     $null = Invoke-Git @('archive', '--format=zip', '--output', $zip, $tree)
     Expand-Archive -LiteralPath $zip -DestinationPath $export
+    $dotnetTemp = Join-Path $temporary 'tmp'
+    $null = New-Item -ItemType Directory -Path $dotnetTemp
+    $tempNames = 'TEMP', 'TMP', 'TMPDIR'
+    $savedTemp = @{}
+    foreach ($name in $tempNames) { $savedTemp[$name] = [Environment]::GetEnvironmentVariable($name) }
     Push-Location -LiteralPath $export
     try {
+        foreach ($name in $tempNames) { [Environment]::SetEnvironmentVariable($name, $dotnetTemp) }
         Invoke-Validation @('restore', 'SecurityAgent.sln')
         Invoke-Validation @('build', 'SecurityAgent.sln', '--configuration', 'Release', '--no-restore')
         Invoke-Validation @('test', 'SecurityAgent.sln', '--configuration', 'Release', '--no-build')
-    } finally { Pop-Location }
+    } finally {
+        foreach ($name in $tempNames) { Restore-Environment $name $savedTemp[$name] }
+        Pop-Location
+    }
 
     Write-Output $message
     $files = @(Invoke-Git @('ls-tree', '-r', '--name-only', $tree))
@@ -243,6 +288,9 @@ try {
     if ($temporary -and [IO.Directory]::Exists($temporary)) {
         if ($KeepExport -and $export -and [IO.Directory]::Exists($export)) {
             [IO.File]::Delete((Join-Path $temporary 'snapshot.zip'))
+            if ($dotnetTemp -and [IO.Directory]::Exists($dotnetTemp)) {
+                Remove-Item -LiteralPath $dotnetTemp -Recurse -Force
+            }
             Write-Host "Export kept at $export"
         } else { Remove-Item -LiteralPath $temporary -Recurse -Force }
     }
