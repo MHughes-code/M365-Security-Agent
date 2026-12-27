@@ -1,0 +1,22 @@
+## Azure Functions
+local.settings.json
+bin/
+obj/
+
+## User secrets
+*.user
+
+## IDE
+.vs/
+
+*.suo
+*.userprefs
+
+## Build
+*.dll
+*.pdb
+
+## Agent review output and local publishing denylist (never commit)
+review/
+.public-denylist
+TestResults/

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.30/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.30",
+  "version": "1.0.0",
+  "id": "{{APP_ID}}",
+  "developer": {
+    "name": "{{DEVELOPER_NAME}}",
+    "websiteUrl": "{{DEVELOPER_URL}}",
+    "privacyUrl": "{{PRIVACY_URL}}",
+    "termsOfUseUrl": "{{TERMS_URL}}"
+  },
+  "name": {
+    "short": "{{APP_NAME}}"
+  },
+  "description": {
+    "short": "Investigate Microsoft 365 security in a Teams personal chat.",
+    "full": "Ask about sign-ins, devices, vulnerabilities and other Microsoft 365 security activity. Approve custom queries and generate security reports for the configured tenant."
+  },
+  "icons": {
+    "color": "color.png",
+    "outline": "outline.png"
+  },
+  "accentColor": "#344054",
+  "bots": [
+    {
+      "botId": "{{BOT_ID}}",
+      "scopes": ["personal"]
+    }
+  ]
+}

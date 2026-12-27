@@ -1,0 +1,80 @@
+#!/bin/sh
+
+deny() {
+    printf '%s\n' "$1" >&2
+    exit 1
+}
+
+remote_name=$(git config --get public.remote)
+case $? in
+    0) ;;
+    1) remote_name=github ;;
+    *) deny 'Could not read the public remote configuration.' ;;
+esac
+
+case "$2" in
+    *://*)
+        authority=${2#*://}
+        authority=${authority%%/*}
+        authority=${authority##*@}
+        host=${authority%%:*}
+        ;;
+    *:*)
+        host=${2%%:*}
+        host=${host##*@}
+        ;;
+    *) host= ;;
+esac
+case "$host" in
+    [gG][iI][tT][hH][uU][bB].[cC][oO][mM]|[gG][iI][tT][hH][uU][bB].[cC][oO][mM].) ;;
+    *) [ "$1" = "$remote_name" ] || exit 0 ;;
+esac
+
+GIT_NO_REPLACE_OBJECTS=1
+export GIT_NO_REPLACE_OBJECTS
+shallow=$(git rev-parse --is-shallow-repository) || deny 'Could not verify repository history.'
+[ "$shallow" = false ] || deny 'Public pushes require a full clone.'
+private_main=$(git rev-parse --verify 'refs/heads/main^{commit}') || deny 'Local main is missing.'
+origin_main=$(git rev-parse --verify 'refs/remotes/origin/main^{commit}') || deny 'Origin main is missing; fetch first.'
+command -v pwsh >/dev/null 2>&1 || deny 'PowerShell 7 is required for the public scan.'
+
+while read -r local_ref local_oid remote_ref remote_oid extra; do
+    [ -n "$local_oid" ] && [ -n "$remote_oid" ] && [ -z "$extra" ] ||
+        deny 'Invalid public ref update.'
+    case "$local_oid" in
+        *[!0-9a-f]*) deny 'Invalid local object ID.' ;;
+        *[!0]*) ;;
+        *) deny 'Public deletions are blocked.' ;;
+    esac
+    [ "$remote_ref" = refs/heads/main ] || deny 'Only the public main branch can be updated.'
+    [ "$local_ref" = refs/heads/public ] || [ "$local_ref" = "$local_oid" ] ||
+        deny 'Use the public ref or the exact snapshot object ID.'
+    case "$remote_oid" in
+        *[!0-9a-f]*) deny 'Invalid remote object ID.' ;;
+        *[!0]*)
+            git cat-file -e "$remote_oid^{commit}" 2>/dev/null || deny 'Remote object is missing; fetch first.'
+            commits=$(git rev-list "$local_oid" --not "$remote_oid") || deny 'Could not enumerate public commits.'
+            ;;
+        *) commits=$(git rev-list "$local_oid") || deny 'Could not enumerate public commits.' ;;
+    esac
+    for commit in $commits; do
+        for private in "$private_main" "$origin_main"; do
+            git merge-base --is-ancestor "$commit" "$private"
+            case $? in
+                0) deny 'Public publication would share private history.' ;;
+                1) ;;
+                *) deny 'Could not verify public commit ancestry.' ;;
+            esac
+        done
+    done
+    if [ -n "$commits" ]; then
+        # A comma-separated argument preserves all IDs with pwsh -File on Windows.
+        ids=$(printf '%s\n' "$commits" | paste -sd ',' -) || deny 'Could not prepare public scan.'
+        pwsh -NoProfile -File scripts/Test-PublicSafe.ps1 -Commit "$ids" </dev/null
+        status=$?
+        if [ "$status" -ne 0 ]; then
+            printf '%s\n' 'Public scan rejected the update.' >&2
+            exit "$status"
+        fi
+    fi
+done

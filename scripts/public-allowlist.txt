@@ -1,0 +1,29 @@
+# GUID [repository-relative path glob] # reason
+d6d49420-f39b-4df7-a1dc-d59a935871db Bot/BotTokenValidator.cs # Public Azure Bot Service application ID
+f8cdef31-a31e-4b4a-93e4-5f571e91255a Bot/BotTokenValidator.cs # Public Azure Bot Service application ID
+69e9b82d-4842-4902-8d1e-abc5b98a55e8 Bot/BotTokenValidator.cs # Public Azure Bot Service application ID
+fae04ec0-301f-11d3-bf4b-00c04f79efbc SecurityAgent.sln # C# solution project type
+2150e333-8fdc-42a3-9474-1a3956d46de8 SecurityAgent.sln # Visual Studio solution folder type
+3d1f4bbf-4efa-658b-d525-1267f798dda9 SecurityAgent.sln # Application project identifier
+0ab3bf05-4346-4aa6-1389-037be0695223 SecurityAgent.sln # Tests solution folder identifier
+07feeecb-160e-489e-b070-9b46660cdbbf SecurityAgent.sln # Test project identifier
+0a13fa4e-e3c8-4ea9-8e0c-aedc7e7cb60f SecurityAgent.sln # Solution identifier
+00000003-0000-0000-c000-000000000000 scripts/*Permissions.ps1 # Microsoft Graph application ID
+00000003-0000-0000-c000-000000000000 scripts/Set-ReportMailboxSendScope.ps1 # Microsoft Graph application ID
+00000003-0000-0000-c000-000000000000 tests/SecurityAgent.Tests/DocumentationTests.cs # Microsoft Graph application ID
+fc780465-2017-40d4-a0c5-307022471b92 scripts/Grant-ManagedIdentityApiPermissions.ps1 # Defender for Endpoint application ID
+fc780465-2017-40d4-a0c5-307022471b92 tests/SecurityAgent.Tests/DocumentationTests.cs # Defender for Endpoint application ID
+10000000-0000-0000-0000-000000000001 tests/SecurityAgent.Tests/BotConfigurationTests.cs # Synthetic app ID
+10000000-0000-0000-0000-000000000002 tests/SecurityAgent.Tests/BotConfigurationTests.cs # Synthetic identity ID
+10000000-0000-0000-0000-000000000003 tests/SecurityAgent.Tests/BotConfigurationTests.cs # Synthetic tenant ID
+10000000-0000-0000-0000-000000000004 tests/SecurityAgent.Tests/BotConfigurationTests.cs # Synthetic override ID
+10000000-0000-0000-0000-00000000000a tests/SecurityAgent.Tests/*.cs # Synthetic directory user ID shared across fixtures
+20000000-0000-0000-0000-000000000001 tests/SecurityAgent.Tests/BotTokenValidatorTests.cs # Synthetic bot application ID
+20000000-0000-0000-0000-000000000002 tests/SecurityAgent.Tests/BotTokenValidatorTests.cs # Synthetic deployment tenant ID
+20000000-0000-0000-0000-000000000002 tests/SecurityAgent.Tests/CallerAuthorizationServiceTests.cs # Synthetic deployment tenant ID
+20000000-0000-0000-0000-000000000003 tests/SecurityAgent.Tests/BotMessagesFunctionTests.cs # Synthetic bot caller ID
+20000000-0000-0000-0000-000000000003 tests/SecurityAgent.Tests/BotTurnBudgetTests.cs # Synthetic bot caller ID
+20000000-0000-0000-0000-000000000009 tests/SecurityAgent.Tests/CallerAuthorizationServiceTests.cs # Synthetic mismatched tenant ID
+20000000-0000-0000-0000-00000000000b tests/SecurityAgent.Tests/GraphCallerDirectoryTests.cs # Synthetic directory group ID
+30000000-0000-0000-0000-000000000003 tests/SecurityAgent.Tests/CallerAuthorizationServiceTests.cs # Synthetic authorization group ID
+11111111-1111-1111-1111-111111111111 tests/SecurityAgent.Tests/CleanupIntegrationTests.cs # Synthetic cleanup record ID

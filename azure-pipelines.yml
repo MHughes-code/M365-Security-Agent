@@ -1,0 +1,127 @@
+trigger:
+  batch: true
+  branches:
+    include:
+      - main
+
+# Pull request builds in Azure Repos are configured with a branch policy, not here.
+pr: none
+
+variables:
+  buildConfiguration: Release
+  # Resolved when the pipeline is compiled, so protected-resource authorisation can see
+  # it. Deployment target names come from the variable group in the Deploy stage.
+  azureServiceConnection: security-agent-prod
+
+stages:
+  - stage: Build
+    displayName: Build and test
+    pool:
+      vmImage: ubuntu-latest
+    jobs:
+      - job: Build
+        steps:
+          - task: UseDotNet@2
+            displayName: Install .NET SDK
+            inputs:
+              packageType: sdk
+              useGlobalJson: true
+
+          - script: dotnet restore SecurityAgent.sln
+            displayName: Restore
+
+          - script: dotnet build SecurityAgent.sln --configuration $(buildConfiguration) --no-restore
+            displayName: Build
+
+          - script: >
+              dotnet test SecurityAgent.sln
+              --configuration $(buildConfiguration)
+              --no-build
+              --logger trx
+              --results-directory $(Agent.TempDirectory)/TestResults
+            displayName: Test
+
+          - task: PublishTestResults@2
+            displayName: Publish test results
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: VSTest
+              testResultsFiles: '**/*.trx'
+              searchFolder: $(Agent.TempDirectory)/TestResults
+              failTaskOnFailedTests: true
+              failTaskOnMissingResultsFile: true
+
+          - pwsh: |
+              $module = Get-Module -ListAvailable Pester |
+                Where-Object { $_.Version.Major -eq 5 } |
+                Sort-Object Version -Descending |
+                Select-Object -First 1
+              if ($null -eq $module) { throw 'Pester 5 is required.' }
+              Import-Module -Name $module.Path -ErrorAction Stop
+              $PesterPreference = New-PesterConfiguration
+              $PesterPreference.TestResult.OutputPath = Join-Path $env:AGENT_TEMPDIRECTORY 'publishing-pester.xml'
+              $PesterPreference.TestResult.OutputFormat = 'NUnitXml'
+              Invoke-Pester -Path ./tests/scripts -CI
+            displayName: Run public publishing tests
+
+          - task: PublishTestResults@2
+            displayName: Publish Pester results
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: NUnit
+              testResultsFiles: publishing-pester.xml
+              searchFolder: $(Agent.TempDirectory)
+              failTaskOnFailedTests: true
+              failTaskOnMissingResultsFile: true
+
+          - script: >
+              dotnet publish SecurityAgent.csproj
+              --configuration $(buildConfiguration)
+              --no-build
+              --output $(Build.ArtifactStagingDirectory)/publish
+            displayName: Publish
+
+          - task: ArchiveFiles@2
+            displayName: Package
+            inputs:
+              rootFolderOrFile: $(Build.ArtifactStagingDirectory)/publish
+              includeRootFolder: false
+              archiveType: zip
+              archiveFile: $(Build.ArtifactStagingDirectory)/package/functionapp.zip
+              replaceExistingArchive: true
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish artefact
+            inputs:
+              targetPath: $(Build.ArtifactStagingDirectory)/package
+              artifact: functionapp
+
+  - stage: Deploy
+    displayName: Deploy to Azure Functions
+    dependsOn: Build
+    lockBehavior: runLatest
+    condition: >
+      and(
+        succeeded(),
+        eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+        in(variables['Build.Reason'], 'IndividualCI', 'BatchedCI', 'Manual')
+      )
+    variables:
+      - group: security-agent-deploy
+    jobs:
+      - deployment: Deploy
+        environment: security-agent-prod
+        pool:
+          vmImage: ubuntu-latest
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureFunctionApp@2
+                  displayName: Deploy package
+                  inputs:
+                    azureSubscription: ${{ variables.azureServiceConnection }}
+                    appType: functionAppLinux
+                    isFlexConsumption: true
+                    appName: $(functionAppName)
+                    package: $(Pipeline.Workspace)/functionapp/functionapp.zip
