@@ -1,4 +1,9 @@
 # GUID [repository-relative path glob] # reason
+b7e6dc6d-f1e8-4753-8033-0f276bb0955b infra/modules/app-access.bicep # Storage Blob Data Owner
+0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3 infra/modules/app-access.bicep # Storage Table Data Contributor
+3913510d-42f4-4e42-8a64-420c390055eb infra/modules/app-access.bicep # Monitoring Metrics Publisher
+5e0bd9bd-7b93-4f28-af87-19fc36ad61bd infra/modules/openai-access.bicep # Cognitive Services OpenAI User
+3b03c2da-16b3-4a49-8834-0f8130efdd3b infra/modules/log-search-access.bicep # Log Analytics Data Reader
 d6d49420-f39b-4df7-a1dc-d59a935871db Bot/BotTokenValidator.cs # Public Azure Bot Service application ID
 f8cdef31-a31e-4b4a-93e4-5f571e91255a Bot/BotTokenValidator.cs # Public Azure Bot Service application ID
 69e9b82d-4842-4902-8d1e-abc5b98a55e8 Bot/BotTokenValidator.cs # Public Azure Bot Service application ID

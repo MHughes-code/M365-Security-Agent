@@ -4,6 +4,65 @@ This public-cloud setup uses one user-assigned managed identity for the Function
 Azure Bot and outbound calls. Select features in [Prerequisites](PREREQUISITES.md) and
 use [Configuration](CONFIGURATION.md) for the meaning and defaults of each setting.
 
+## Option A — deploy the Azure resources with the template
+
+Complete planning steps 1–3. The template covers steps 4–10, the Azure-derived settings
+in step 19, and bot and channel creation in step 23. After deploying, complete steps
+11–18, feature settings in steps 19–20, publishing and host checks in steps 21–22,
+caller-ID and Teams setup in steps 24–26, and smoke tests in steps 27–31.
+
+1. Copy `infra/main.bicepparam` to a private file beside `infra/main.bicep`. Replace
+   the example names and choose a model/version available in your selected Azure OpenAI
+   region and quota. The model must support Responses API tool calls and
+   `reasoning.encrypted_content`. The default deployment SKU is `GlobalStandard`.
+   The default version upgrade policy changes the version when it retires. Select
+   `NoAutoUpgrade` to manage version updates yourself before retirement.
+   [Responses API](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses)
+   [Model quota](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/quota)
+2. Sign in, install Bicep, and create the group before running preview. Replace each
+   placeholder with your deployment value. The wrapper lists registration commands
+   if the subscription is missing a resource provider.
+
+   ```powershell
+   az login
+   az bicep install
+   az group create --name '<resource-group>' --location '<region>' --subscription '<subscription-id>'
+   ./infra/Deploy-Infrastructure.ps1 -ResourceGroup '<resource-group>' -ParameterFile '<private-bicepparam-path>' -Subscription '<subscription-id>' -WhatIfOnly
+   ./infra/Deploy-Infrastructure.ps1 -ResourceGroup '<resource-group>' -ParameterFile '<private-bicepparam-path>' -Subscription '<subscription-id>'
+   ```
+
+3. Review the resource-ID plan and type `yes` when ready. Record the outputs in your
+   private worksheet. The wrapper can also create a missing group during deployment
+   when given `-Location`, with separate confirmations for the group and deployment.
+4. Configure optional integrations through the private parameter file or in steps
+   19–20. See [Bicep-managed settings](CONFIGURATION.md#bicep-managed-settings) for which
+   values can be changed on the app after first deployment. If the initial deployment
+   fails after creating the site but before writing app settings, use steps 19–20 to
+   finish the initial feature settings before publishing.
+
+To reuse a telemetry workspace, set `existingTelemetryWorkspaceResourceId`. To reuse
+an Azure OpenAI account, set `existingOpenAiResourceId` and provide the name of a model
+deployment already present in that account. The account's key-authentication policy and
+network access are the owner's responsibility. Resource IDs must be in the selected
+subscription. Set `logSearchWorkspaceResourceId` separately to enable long-term
+search after configuring ingestion. If an equivalent role assignment already exists
+under a different assignment name, Azure can return `RoleAssignmentExists`. Resolve
+that assignment at its scope before repeating the deployment.
+
+The template configures the user-assigned identity for App Service Key Vault references.
+For a reference such as `@Microsoft.KeyVault(SecretUri=<secret-uri>)`, grant that
+identity **Key Vault Secrets User** on an RBAC-enabled vault or equivalent secret
+Get access before applying the setting. Store secret values in the vault.
+[Key Vault references](https://learn.microsoft.com/en-us/azure/app-service/app-service-key-vault-references)
+
+Private endpoints and VNet integration are later options. This setup uses reachable
+service endpoints with identity-based authentication.
+
+## Option B — provision resources manually
+
+Follow planning steps 1–3 and portal provisioning steps 4–10, then complete all
+remaining steps 11–31 for your selected features.
+
 ## Plan the deployment
 
 1. Choose the features and identify a test user for Teams. Decide whether you will deliver reports to SharePoint, by email or by webhook. Review where the selected model deployment and telemetry services process data. [Security and privacy](SECURITY-AND-PRIVACY.md)
@@ -139,6 +198,15 @@ use [Configuration](CONFIGURATION.md) for the meaning and defaults of each setti
 
 22. In **Function App → Functions**, check the [trigger inventory](FEATURES.md#functions-and-http). The portal can show a disabled timer as disabled. Check for startup errors and verify host/storage bindings before proceeding. For automated deployment, see [Azure Pipelines](DEPLOYMENT.md).
 
+    With SCM basic authentication disabled, publish with current Azure Functions Core
+    Tools signed in through Azure CLI, or use the Flex-aware Azure Pipelines task with
+    an Azure service connection. For a prebuilt ZIP, use the Azure CLI publish path.
+    [Flex deployment](https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-how-to)
+
+    ```powershell
+    az functionapp deployment source config-zip --resource-group '<resource-group>' --name '<function-app-name>' --src '<package-zip>'
+    ```
+
 ## Connect and install the bot
 
 23. Create an **Azure Bot**, choose **User-Assigned Managed Identity**, and select the existing identity. In **Settings → Channels**, enable **Microsoft Teams**. In **Settings → Configuration**, set the messaging endpoint to `https://<function-app-host>/api/messages` and apply. Record the Microsoft App ID and confirm it matches the identity client ID. [Create the Azure Bot](https://learn.microsoft.com/en-us/microsoft-365/agents-sdk/azure-bot-create-managed-identity)
@@ -149,7 +217,7 @@ use [Configuration](CONFIGURATION.md) for the meaning and defaults of each setti
    ```
 
 25. Check Teams policies before uploading. A Teams Administrator can upload an organisational app and make it available to the test user. A tester can sideload when the assigned app setup policy allows custom app upload and app availability permits it. Catalog upload and user installation are separate actions. [Custom app policy](https://learn.microsoft.com/en-us/microsoftteams/teams-custom-app-policies-and-settings)
-26. Build the ZIP with the recorded Bot ID and a new Teams App ID for the test import. Validate it in **Developer Portal → Apps → Import app** without replacing a production app. Upload using the chosen path and install it in personal scope for the authorised test user. [Package instructions](../teams-app/README.md)
+26. Build the ZIP with the recorded Bot ID and a new Teams App ID for the test import. Validate it in **Developer Portal → Apps → Import app**. Upload using the chosen path and install it in personal scope for the authorised test user. [Package instructions](../teams-app/README.md)
 
 ## Smoke test
 
@@ -158,6 +226,26 @@ use [Configuration](CONFIGURATION.md) for the meaning and defaults of each setti
 29. For configured reports, generate one report, open the uploaded file in the intended library and confirm any requested email and attachment. Check that email stays within the configured domain and that mailbox scope tests still show positive and negative results.
 30. For credential monitoring, run the keyed credential preview and check the Graph read and alert-table response. Where enabled, verify the next scheduled check and its alert telemetry. [Credential monitor](FEATURES.md#credential-expiry-monitor)
 31. Check **Application Insights → Failures** after the smoke tests. Follow [Troubleshooting](TROUBLESHOOTING.md) for refusals or missing data.
+
+## Remove a test deployment
+
+For a disposable group, delete the model deployment created for the test, then delete
+the group. Accounts and model deployments reused by the test remain under their
+owner's control. Run the purge command only for the deleted Azure OpenAI account
+created for this test. The name and associated quota can remain reserved for up to
+48 hours unless you purge the account. Purge is permanent and requires
+`Microsoft.CognitiveServices/locations/resourceGroups/deletedAccounts/delete`
+at subscription scope, for example through subscription-scoped Cognitive Services
+Contributor. Use the original account region and resource group name.
+[Recover or purge an account](https://learn.microsoft.com/en-us/azure/ai-services/recover-purge-resources)
+[Azure OpenAI quota](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/quota)
+
+```powershell
+az cognitiveservices account deployment delete --subscription '<subscription-id>' --resource-group '<resource-group>' --name '<openai-account>' --deployment-name '<model-deployment>'
+az group delete --subscription '<subscription-id>' --name '<resource-group>' --yes
+az cognitiveservices account list-deleted --subscription '<subscription-id>' --output table
+az cognitiveservices account purge --subscription '<subscription-id>' --resource-group '<resource-group>' --location '<openai-region>' --name '<openai-account>'
+```
 
 ## What to do next
 

@@ -74,7 +74,7 @@ function Push-Backup([string]$Tip) {
 }
 
 function Invoke-Validation([string[]]$Arguments) {
-    & dotnet @Arguments
+    & dotnet @Arguments --disable-build-servers
     if ($LASTEXITCODE -ne 0) { throw "Snapshot verification failed during dotnet $($Arguments[0])." }
 }
 
@@ -286,12 +286,21 @@ try {
     foreach ($name in $environmentNames) { Restore-Environment $name $saved[$name] }
     if ($locationPushed) { Pop-Location }
     if ($temporary -and [IO.Directory]::Exists($temporary)) {
-        if ($KeepExport -and $export -and [IO.Directory]::Exists($export)) {
-            [IO.File]::Delete((Join-Path $temporary 'snapshot.zip'))
-            if ($dotnetTemp -and [IO.Directory]::Exists($dotnetTemp)) {
-                Remove-Item -LiteralPath $dotnetTemp -Recurse -Force
+        $keepRunExport = $KeepExport -and $export -and [IO.Directory]::Exists($export)
+        $cleanupPaths = if ($keepRunExport) { (Join-Path $temporary 'snapshot.zip'), $dotnetTemp }
+        else { $temporary }
+        $failedPaths = foreach ($path in $cleanupPaths) {
+            try {
+                if ($path -and (Test-Path -LiteralPath $path -ErrorAction Stop)) {
+                    Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+                }
+            } catch {
+                $path
             }
-            Write-Host "Export kept at $export"
-        } else { Remove-Item -LiteralPath $temporary -Recurse -Force }
+        }
+        if ($failedPaths) {
+            Write-Warning "Snapshot cleanup incomplete. Delete manually: '$($failedPaths -join "', '")'." -WarningAction Continue
+        }
+        if ($keepRunExport) { Write-Host "Export kept at $export" }
     }
 }

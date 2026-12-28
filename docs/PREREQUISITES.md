@@ -41,6 +41,20 @@ Optional services include Log Analytics for older telemetry, Key Vault and CI.
 
 ## Installer tools
 
+For the Bicep setup, use Azure CLI 2.53 or later and install Bicep with
+`az bicep install`. The wrapper requires Bicep 0.22 or later. Use a current CLI and
+compiler for the template's resource types. [Deploy Bicep with Azure CLI](https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/deploy-cli)
+
+The operator needs **Owner**, **Contributor plus User Access Administrator**, or
+**Contributor plus Role Based Access Control Administrator** at the target resource
+group and at the scopes of any reused resources where the template assigns roles.
+A reused telemetry workspace needs read access and any permissions required by the
+Application Insights workspace link. What-if also requires deployment permissions.
+Creating a group and registering resource providers require permissions at subscription
+scope. These roles are separate from the managed identity's runtime and Microsoft 365
+permissions. [Azure built-in roles](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles)
+[What-if permissions](https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/deploy-what-if#required-permissions)
+
 - .NET 10 SDK, Azure Functions Core Tools 4.5.0 or later, and Azure CLI with Flex support. Check `dotnet --version`, `func --version` and the [Flex CLI prerequisites](https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-how-to).
 - PowerShell 7 for the owner scripts. Install the modules that supply each script's commands. [Graph PowerShell](https://learn.microsoft.com/en-us/powershell/microsoftgraph/installation), [Exchange Online PowerShell](https://learn.microsoft.com/en-us/powershell/exchange/exchange-online-powershell-v2)
 

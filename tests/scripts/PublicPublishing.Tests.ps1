@@ -361,11 +361,13 @@ Describe 'Snapshot publisher work root' {
             }
         }
 
-        function Invoke-WorkRootPublisher($Fixture, [hashtable]$Parameters, [string]$FailOn, [string]$CallerIndex) {
+        function Invoke-WorkRootPublisher($Fixture, [hashtable]$Parameters, [string]$FailOn, [string]$CallerIndex,
+            [switch]$LockCleanup) {
             $nativeGit = (Get-Command git -CommandType Application | Select-Object -First 1).Source
             $stub = Join-Path $Fixture.Bin $(if ($IsWindows) { 'dotnet.cmd' } else { 'dotnet' })
             $gitCalls = [Collections.Generic.List[object]]::new()
             $dotnetCalls = [Collections.Generic.List[object]]::new()
+            $locks = [Collections.Generic.List[IO.FileStream]]::new()
             $previous = Get-TempState
             $previousIndex = [Environment]::GetEnvironmentVariable('GIT_INDEX_FILE')
 
@@ -377,11 +379,19 @@ Describe 'Snapshot publisher work root' {
             function dotnet {
                 $dotnetCalls.Add(@{
                     Command = $args[0]
+                    Arguments = @($args)
                     Temp = Get-TempState
                     WorkingDirectory = (Get-Location).Path
                     TempExists = [IO.Directory]::Exists($env:TEMP)
                     Index = [Environment]::GetEnvironmentVariable('GIT_INDEX_FILE')
                 })
+                if ($LockCleanup -and $args[0] -eq 'test') {
+                    $locks.Add([IO.File]::Create((Join-Path $env:TEMP 'locked.tmp')))
+                    if ($Parameters.KeepExport) {
+                        $zipPath = Join-Path (Split-Path -Parent $env:TEMP) 'snapshot.zip'
+                        $locks.Add([IO.File]::Open($zipPath, 'Open', 'Read', 'None'))
+                    }
+                }
                 if ($args[0] -eq $FailOn) { $global:LASTEXITCODE = 11 }
                 else { & $stub @args }
             }
@@ -393,10 +403,11 @@ Describe 'Snapshot publisher work root' {
                 if ($CallerIndex) { $env:GIT_INDEX_FILE = $CallerIndex }
                 $before = Get-TempState
                 $fallback = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath())
-                $output = & ./scripts/Publish-PublicSnapshot.ps1 @Parameters
+                $output = & ./scripts/Publish-PublicSnapshot.ps1 @Parameters 3>&1
                 @{
                     Code = $LASTEXITCODE
                     Output = $output -join [Environment]::NewLine
+                    Warnings = @($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
                     Git = $gitCalls.ToArray()
                     Dotnet = $dotnetCalls.ToArray()
                     Before = $before
@@ -405,6 +416,7 @@ Describe 'Snapshot publisher work root' {
                     Fallback = $fallback
                 }
             } finally {
+                foreach ($lock in $locks) { $lock.Dispose() }
                 foreach ($name in $previous.Keys) { Set-Item "Env:$name" -Value $previous[$name] }
                 Set-Item Env:GIT_INDEX_FILE -Value $previousIndex
                 Pop-Location
@@ -492,6 +504,7 @@ Describe 'Snapshot publisher work root' {
         @($result.Git | Where-Object { $_.Command -like '*public.workRoot*' }).Count | Should -Be 0
         ($result.Dotnet.Command -join ',') | Should -BeExactly 'restore,build,test'
         foreach ($call in $result.Dotnet) {
+            $call.Arguments | Should -Contain '--disable-build-servers'
             $runFolder = Split-Path -Parent $call.WorkingDirectory
             (Split-Path -Parent $runFolder) | Should -BeExactly $work.FullName
             (Split-Path -Leaf $runFolder) | Should -Match '^public-snapshot-[0-9a-f]{32}$'
@@ -506,6 +519,30 @@ Describe 'Snapshot publisher work root' {
         $result.Git[-1].Command | Should -BeLike 'ls-tree *'
         Assert-TempState $result.Git[-1].Temp $result.Before
         @(Get-ChildItem -LiteralPath $work.FullName -Force).Count | Should -Be 0
+    }
+
+    It 'reports locked cleanup paths once with KeepExport=<Keep> and validation failure=<Fail>' -Skip:(-not $IsWindows) -ForEach @(
+        @{ Keep = $false; Fail = $false }
+        @{ Keep = $true; Fail = $false }
+        @{ Keep = $false; Fail = $true }
+    ) {
+        $failOn = if ($Fail) { 'test' }
+        $result = Invoke-WorkRootPublisher $repo @{ WorkRoot = $repo.Temp; KeepExport = $Keep } -FailOn $failOn -LockCleanup
+        $result.Code | Should -Be ([int]$Fail)
+        if ($Fail) { $result.Output | Should -Match 'Snapshot verification failed during dotnet test' }
+        else { $result.Output | Should -Match 'Snapshot files' }
+
+        $result.Warnings.Count | Should -Be 1
+        $runFolder = Split-Path -Parent $result.Dotnet[-1].WorkingDirectory
+        if ($Keep) {
+            $zipPath = Join-Path $runFolder 'snapshot.zip'
+            $tempFolder = Join-Path $runFolder 'tmp'
+            $result.Warnings[0].Message | Should -BeExactly "Snapshot cleanup incomplete. Delete manually: '$zipPath', '$tempFolder'."
+            Test-Path -LiteralPath (Join-Path $runFolder 'export/SecurityAgent.sln') | Should -BeTrue
+        } else {
+            $result.Warnings[0].Message | Should -BeExactly "Snapshot cleanup incomplete. Delete manually: '$runFolder'."
+        }
+        Test-Path -LiteralPath (Join-Path $runFolder 'tmp/locked.tmp') | Should -BeTrue
     }
 
     It 'cleans up with KeepExport=<Keep> and injected test failure=<Fail>' -ForEach @(

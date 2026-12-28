@@ -39,6 +39,8 @@ recent chat turns, and tables track credential alerts and delivered KPI snapshot
 
 ## Getting started
 
+Provision the Azure resources with the [Bicep template in setup Option A](docs/SETUP.md).
+
 Check the [prerequisites](docs/PREREQUISITES.md) for Azure, Microsoft 365 licences,
 administrator roles and tooling. The [setup guide](docs/SETUP.md) has 31 steps
 from choosing services to installing, testing and operating the bot.

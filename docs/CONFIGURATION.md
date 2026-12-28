@@ -1,5 +1,22 @@
 # Configuration
 
+## Bicep-managed settings
+
+The [Bicep setup in Option A](SETUP.md) applies
+the tenant, managed identity client ID, Azure OpenAI endpoint and deployment, bot auth
+mode, identity-based host storage, and Application Insights connection on every run.
+It also applies the Application Insights authentication string and long-term log-search
+workspace GUID when their respective options are configured.
+
+Only the first run writes the schedule defaults, nonblank authorised group, time zone,
+report destination and mail parameters, and `extraAppSettings`. The credential monitor
+and scheduled reports start disabled and KPI delivery is off. Edit these settings on
+the app thereafter. Reruns add or update managed keys and retain every other setting.
+If you turn off an optional managed integration after enabling it, remove its app
+setting explicitly. `extraAppSettings` accepts nonblank string values and excludes
+managed keys and prefixes `AzureWebJobsStorage`, `APPLICATIONINSIGHTS_`, `FUNCTIONS_`
+and `WEBSITE_`.
+
 Use double underscores in Azure, for example `AgentConfiguration__TenantId`. The local template uses a colon, for example `AgentConfiguration:TenantId`. Template samples and effective fallback values are distinct from code defaults.
 
 Malformed typed values such as a nonnumeric integer or an invalid Boolean can fail binding at startup. Range fallbacks apply after successful binding. Store secret values securely, for example using [Key Vault references](https://learn.microsoft.com/en-us/azure/app-service/app-service-key-vault-references). Use [Setup](SETUP.md) to configure the required settings for each feature.

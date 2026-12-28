@@ -21,6 +21,16 @@ stages:
     jobs:
       - job: Build
         steps:
+          - bash: |
+              set -euo pipefail
+              export AZURE_BICEP_USE_BINARY_FROM_PATH=false
+              az bicep install --version v0.49.2
+              az bicep version
+              az bicep build --file infra/main.bicep --outdir "$AGENT_TEMPDIRECTORY"
+              az bicep build-params --file infra/main.bicepparam --outfile "$AGENT_TEMPDIRECTORY/main.parameters.json"
+              az bicep lint --file infra/main.bicep
+            displayName: Build and lint Bicep
+
           - task: UseDotNet@2
             displayName: Install .NET SDK
             inputs:
